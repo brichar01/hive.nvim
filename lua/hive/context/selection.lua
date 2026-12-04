@@ -244,8 +244,19 @@ function M.unwrap(node)
   return node
 end
 
+--- Text of the 0-indexed range `start_r, start_c` to `end_r, end_c` of `lines`.
+---
+--- @return string
+local function slice(lines, start_r, start_c, end_r, end_c)
+  local text = vim.list_slice(lines, start_r + 1, end_r + 1)
+  text[#text] = text[#text]:sub(1, end_c)
+  text[1] = text[1]:sub(start_c + 1)
+  return table.concat(text, " ")
+end
+
 --- Text of a node up to its body, on one line, without the trailing `:`, `{` or `=>`.
---- A node with no body, such as a call or a statement, gives its first line.
+--- A declaration whose type has the body, such as `typedef struct { ... } foo;`, keeps the
+--- declarators after the body. A node with no body, such as a call or a statement, gives its first line.
 ---
 --- @param node TSNode
 ---
@@ -255,14 +266,18 @@ end
 function M.signature(node, lines)
   node = M.unwrap(node)
   local body = node:field("body")[1]
+  local type_body = not body and node:field("type")[1]
+  type_body = type_body and type_body:field("body")[1]
   local text
-  if body then
+  if type_body then
+    local start_r, start_c, end_r, end_c = node:range()
+    local body_start_r, body_start_c, body_end_r, body_end_c = type_body:range()
+    local head = slice(lines, start_r, start_c, body_start_r, body_start_c)
+    local tail = slice(lines, body_end_r, body_end_c, end_r, end_c)
+    text = ("%s { ... } %s"):format(head, (tail:gsub("%s*;%s*$", "")))
+  elseif body then
     local start_r, start_c = node:start()
-    local end_r, end_c = body:start()
-    local head = vim.list_slice(lines, start_r + 1, end_r + 1)
-    head[#head] = head[#head]:sub(1, end_c)
-    head[1] = head[1]:sub(start_c + 1)
-    text = table.concat(head, " ")
+    text = slice(lines, start_r, start_c, body:start())
     text = text:gsub("%s*[:{]%s*$", ""):gsub("%s*=>%s*$", "")
   else
     text = lines[node:start() + 1]
